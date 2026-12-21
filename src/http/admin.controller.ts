@@ -83,7 +83,7 @@ export class AdminController {
   order(@Param('id') id: string) {
     return this.prisma.order.findUniqueOrThrow({
       where: { id: parse(IdParam, id) },
-      include: { items: { include: { units: { include: { attempts: true, refundUnits: true } } } }, refunds: { include: { units: true } }, financeEntries: true },
+      include: { items: { include: { units: { include: { attempts: true, refundUnits: true, deliveries: true } } } }, refunds: { include: { units: true } }, financeEntries: true },
     });
   }
 

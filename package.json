@@ -11,7 +11,7 @@
     "db:deploy": "prisma migrate deploy",
     "seed": "tsx prisma/seed.ts",
     "listings:print": "tsx scripts/print-listings.ts",
-    "demo": "tsx scripts/demo.ts",
+    "demo": "npm run build && node dist/scripts/demo.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "jest --selectProjects unit",
     "test:e2e": "jest --selectProjects e2e --runInBand",
