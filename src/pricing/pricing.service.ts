@@ -123,7 +123,12 @@ export class PricingService {
       if (v.channel === 'WEBSITE') continue;
       if (!paramsByChannel.has(v.channel)) paramsByChannel.set(v.channel, await this.currentParams(v.channel));
       const price = this.priceOf(v, paramsByChannel.get(v.channel)!);
-      if (v.lastPushedPriceMyr !== null && Number(v.lastPushedPriceMyr) === price) continue;
+      if (v.lastPushedPriceMyr !== null && Number(v.lastPushedPriceMyr) === price) {
+        // The platform already shows this price; drop any queued push of another price
+        // (e.g. a rule change that was reverted before the worker sent it).
+        await this.prisma.pricePushJob.updateMany({ where: { variationId: v.id, status: JobStatus.PENDING }, data: { status: JobStatus.SUPERSEDED } });
+        continue;
+      }
       await this.prisma.$transaction(async (tx) => {
         await tx.priceChange.create({
           data: { variationId: v.id, oldPriceMyr: v.lastPushedPriceMyr, newPriceMyr: price, source },

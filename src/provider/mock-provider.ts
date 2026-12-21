@@ -7,7 +7,7 @@
  * Webhooks are queued, not sent: tests and the demo decide when (and how many times) to
  * deliver them, which is how duplicates and out-of-order arrival are exercised.
  */
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { ProviderProductInfo } from '../catalogue/catalogue';
 import { signProviderPayload } from './signature';
 import { CreateOrderRequest, ProviderApi, ProviderError, ProviderOrderInfo, classifyProviderError } from './provider.types';
@@ -73,7 +73,8 @@ export class MockProvider implements ProviderApi {
     if (!this.products.some((p) => p.productCode === req.productCode))
       throw new ProviderError('5000', '4001', 'Product does not exist', 'REJECTED');
 
-    const orderNo = `PV${this.now().toISOString().replace(/\D/g, '').slice(0, 14)}${String(++this.seq).padStart(4, '0')}`;
+    // Globally unique like the real provider's (several mock instances share one database in tests).
+    const orderNo = `PV${this.now().toISOString().replace(/\D/g, '').slice(0, 14)}${String(++this.seq).padStart(4, '0')}${randomInt(1e6)}`;
     const order: MockOrder = { orderNo, req };
     this.orders.set(req.idempotencyKey, order);
 
@@ -87,8 +88,8 @@ export class MockProvider implements ProviderApi {
         data: { eventType: 1, businessType: 'ESIM', idempotencyKey: req.idempotencyKey, orderInfo: { orderNo, channelOrderNo: req.channelOrderNo } },
       });
     } else {
-      const n = String(this.seq).padStart(4, '0');
-      const iccid = `899725023000011${n}`;
+      const n = String(randomInt(1e4)).padStart(4, '0');
+      const iccid = `8997250${String(randomInt(1e12)).padStart(12, '0')}`;
       const qr = `LPA:1$rsp.provider.example$${randomUUID().replace(/-/g, '').toUpperCase()}`;
       const latest = new Date(this.now().getTime() + 60 * 86400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
       order.info = {

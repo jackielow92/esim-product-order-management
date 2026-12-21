@@ -332,7 +332,9 @@ export class RefundService {
   private linesForMarketplace(items: { id: number; sellerSku: string; lineRef: string }[], lines: NormalisedRefund['lines']) {
     const out: { orderItemId: number; quantity: number }[] = [];
     for (const l of lines) {
-      const item = items.find((i) => (l.lineRef && i.lineRef === l.lineRef) || i.sellerSku === l.sellerSku);
+      // The platform's line id names the exact line (Lazada: the exact eSIM); the SKU is only a
+      // fallback, as several lines can share one.
+      const item = (l.lineRef && items.find((i) => i.lineRef === l.lineRef)) || items.find((i) => i.sellerSku === l.sellerSku);
       if (!item) throw new BadRequestException(`refund line ${l.sellerSku} matches no order line`);
       const existing = out.find((o) => o.orderItemId === item.id);
       if (existing) existing.quantity += l.quantity;
