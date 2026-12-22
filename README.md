@@ -11,14 +11,10 @@ A TypeScript service that sells an upstream provider's travel eSIMs on **our web
 
 The provider API spec is in [`docs/provider-api.md`](docs/provider-api.md).
 
-```bash
-docker compose up -d && cp .env.example .env && npm install && npx prisma migrate deploy && npm run seed
-npm run listings:print     # the grouping, per channel
-npm run demo               # walks through every scenario over the real HTTP API
-npm test && npm run test:e2e
-```
+To run it and try every flow yourself, follow [Try it yourself](#try-it-yourself) below (`make setup`, then `make start`).
 
 **Contents:**
+0. [Try it yourself](#try-it-yourself)
 1. [Stack](#1-stack-and-why)
 2. [Architecture](#2-architecture)
 3. [Database](#3-database-structure)
@@ -33,6 +29,173 @@ npm test && npm run test:e2e
 12. [Tests](#12-tests)
 13. [Assumptions](#13-assumptions)
 14. [Next steps](#14-what-i-would-do-next)
+
+## Try it yourself
+
+Everything runs on your machine with no accounts or credentials. The eSIM provider is a built-in mock, and Shopee and Lazada run in **stub mode**: our code builds and signs real API requests, but answers come from a fake marketplace instead of the network.
+
+### What you need
+
+- **Node.js 20.12 or newer** (`node -v`)
+- **Docker Desktop**, for the database. Already have PostgreSQL 14+? You can use that instead (step 2).
+- **make**
+  - macOS: run `xcode-select --install` if `make` is missing.
+  - Linux: usually installed; otherwise `sudo apt install make`.
+  - Windows: `winget install ezwinports.make`, then run every command below in **Git Bash** (installed with Git for Windows) or **WSL**. They do not work in plain PowerShell or cmd.
+  - No make at all? Each step lists the npm command it runs (see [Without make](#without-make)).
+
+Run `make` on its own at any time to list every command.
+
+### 1. Get the code
+
+```bash
+git clone https://github.com/jackielow92/esim-product-order-management.git
+```
+
+```bash
+cd esim-product-order-management
+```
+
+### 2. Set everything up (once)
+
+```bash
+make setup
+```
+
+This installs the npm packages, creates `.env` from `.env.example`, starts PostgreSQL in Docker, creates the database tables, and loads the 570 provider products, the pricing rule and the listings for all three channels. It is safe to run again.
+
+**Using your own PostgreSQL instead of Docker:** run `make env`, edit `DATABASE_URL` and `TEST_DATABASE_URL` in `.env`, then run:
+
+```bash
+make setup USE_DOCKER=0
+```
+
+### 3. Run the automated tests
+
+```bash
+make test
+```
+
+```bash
+make test-e2e
+```
+
+`make test` runs the unit tests (no database). `make test-e2e` runs the end-to-end tests against the real database: it creates its own temporary schema and removes it afterwards, so your data is not touched. `make check` runs the type check and both suites.
+
+### 4. See how the products are grouped into listings
+
+```bash
+make listings
+```
+
+Prints every listing per channel: its variations, prices, and the Shopee/Lazada limits it satisfies.
+
+### 5. Watch the scripted walkthrough
+
+```bash
+make demo
+```
+
+Runs every main scenario over the real HTTP API in one go: a website order, a repeated provider webhook that changes nothing, a partial refund, a Shopee order that is used and then returned, profit per order, and the profit report.
+
+### 6. Start the server
+
+```bash
+make start
+```
+
+The API listens on http://localhost:3000, and background workers buy eSIMs, deliver QR codes and push prices. Leave this terminal open and use a **second terminal** for the next steps. Stop the server with Ctrl+C.
+
+### 7. Place a website order by hand
+
+Ask for a price quote:
+
+```bash
+curl -s -X POST localhost:3000/website/quote -H 'content-type: application/json' -d '{"items":[{"sku":"TH-D-1GB-5D","quantity":2}]}'
+```
+
+Place the order. `amountMyr` must equal the quote's `totalMyr` (35.28 with the default pricing):
+
+```bash
+curl -s -X POST localhost:3000/website/orders -H 'content-type: application/json' -d '{"orderRef":"TRY-001","buyer":{"name":"Ali","email":"ali@example.com"},"items":[{"sku":"TH-D-1GB-5D","quantity":2}],"payment":{"pspRef":"pay_TRY-001","amountMyr":35.28,"feeMyr":1.2}}'
+```
+
+Wait a few seconds, then look at the order as the buyer sees it. `status` should be `FULFILLED`, with one ICCID and QR code per eSIM:
+
+```bash
+curl -s localhost:3000/website/orders/TRY-001
+```
+
+Sending the same order again returns the same order (`"created": false`) and buys nothing more.
+
+Ask for a refund before the eSIMs are installed:
+
+```bash
+curl -s -X POST localhost:3000/website/orders/TRY-001/refunds -H 'content-type: application/json' -d '{"reason":"Trip cancelled"}'
+```
+
+### 8. Simulate Shopee and Lazada orders
+
+```bash
+make simulate-shopee-order
+```
+
+```bash
+make simulate-lazada-order
+```
+
+Each one goes through the same path as a real marketplace order:
+
+1. puts a fake order on the stub marketplace, at that channel's current price;
+2. sends our webhook a "new order" push, signed the way that marketplace signs it (a wrong signature gets HTTP 403);
+3. our server fetches the order through the marketplace API, buys one eSIM per unit from the provider, and sends the QR codes to the buyer by marketplace chat;
+4. prints the order's profit;
+5. sends the same push again, as marketplaces do on retries, and shows that no second order or extra eSIM appears.
+
+Choose the product and quantity with `SKU` and `QTY`:
+
+```bash
+make simulate-shopee-order SKU=CN-D-2GB-3D QTY=3
+```
+
+SKUs are listed by `make listings`, or by `curl -s "localhost:3000/admin/listings?channel=SHOPEE"`.
+
+### 9. Look around
+
+| What | Command |
+|---|---|
+| Profit report by channel (or `day`, `destination`) | `curl -s "localhost:3000/admin/reports/profit?groupBy=channel"` |
+| One order in full: eSIMs, provider attempts, deliveries, refunds | `curl -s localhost:3000/admin/orders/1` |
+| Profit of one order, with where each number comes from | `curl -s localhost:3000/admin/orders/1/profit` |
+| Change the default markup, then see prices change | `curl -s -X PUT localhost:3000/admin/pricing-rule -H 'content-type: application/json' -d '{"fxUsdMyr":4,"markup":1.6}'` |
+
+Every endpoint is listed in [section 10](#10-api).
+
+### 10. Stop
+
+Press Ctrl+C in the server terminal, then stop the database (your data is kept for next time):
+
+```bash
+make db-down
+```
+
+### Troubleshooting
+
+- **`Cannot reach the server at http://localhost:3000`**: start it first with `make start` in another terminal.
+- **Port 5432 already in use** when the database starts: another PostgreSQL is running. Stop it, or use it with `USE_DOCKER=0` (step 2).
+- **Port 3000 already in use**: set `PORT=3001` in `.env`. The simulate commands follow the same setting.
+- **`... is not listed on SHOPEE`**: the SKU does not exist; pick one from `make listings`.
+
+### Without make
+
+| make | npm / npx equivalent |
+|---|---|
+| `make setup` | `npm install`, copy `.env.example` to `.env`, `docker compose up -d`, `npx prisma migrate deploy`, `npm run seed` |
+| `make test` / `make test-e2e` | `npm test` / `npm run test:e2e` |
+| `make listings` / `make demo` | `npm run listings:print` / `npm run demo` |
+| `make start` | `npm run build`, then `npm start` |
+| `make simulate-shopee-order` | `npx tsx scripts/simulate.ts shopee --sku=TH-D-1GB-5D --qty=2` |
+| `make simulate-lazada-order` | `npx tsx scripts/simulate.ts lazada --sku=SG-P-10GB-5D --qty=2` |
 
 ---
 
@@ -60,7 +223,7 @@ src/
   delivery/    exactly-once eSIM delivery (outbox)
   refunds/     refunds and provider credits
   finance/     profit per order + profit report
-  http/        controllers (website, webhooks, admin)
+  http/        controllers (website, webhooks, admin, sandbox for stub mode)
   workers/     background loop (buy, deliver, push prices, reconcile, poll marketplaces)
 ```
 
@@ -402,24 +565,13 @@ Buyer refunds are already inside the settled numbers (escrow, reversals, PSP ref
 | `POST /admin/orders/:id/refunds`, `POST /admin/refunds/:id/approve` and `/reject`, `POST /admin/refund-units/:id/provider-claim` and `/provider-credit`, `GET /admin/refund-units/pending-provider` | Refunds |
 | `GET /admin/reports/profit` | Report |
 | `POST /admin/catalogue/sync`, `POST /admin/workers/run` | Ops |
+| `POST /sandbox/shopee/orders`, `POST /sandbox/lazada/orders` | Stub mode only: put a fake order on the marketplace (used by `make simulate-*-order`); 404 with `CHANNEL_MODE=live` |
 
 Admin routes require `x-admin-key` when `ADMIN_API_KEY` is set.
 
 ## 11. Running it from a clean machine
 
-Requirements: Node 20+ and Docker (or any PostgreSQL 14+).
-
-```bash
-git clone <this repo> && cd esim-product-order-management
-docker compose up -d                 # PostgreSQL 16 on localhost:5432
-cp .env.example .env                 # defaults work with docker compose
-npm install
-npx prisma migrate deploy            # create the schema
-npm run seed                         # 570 products, pricing rule, listings for 3 channels (~5 s, idempotent)
-npm run listings:print               # grouping tables (add -- --write to refresh docs/LISTINGS.md)
-npm run demo                         # scenario walkthrough over HTTP (adds demo orders to the DB)
-npm run start:dev                    # API on http://localhost:3000 with background workers
-```
+Step by step: see [Try it yourself](#try-it-yourself). In short: Node 20.12+ and Docker (or any PostgreSQL 14+), then `make setup`, `make check`, `make start`.
 
 Environment (`.env.example` documents all of them):
 

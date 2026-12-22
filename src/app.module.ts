@@ -27,6 +27,7 @@ import { MockProvider } from './provider/mock-provider';
 import { PROVIDER_API, ProviderApi } from './provider/provider.types';
 import { RefundService } from './refunds/refund.service';
 import { WorkerService } from './workers/worker.service';
+import { SandboxController } from './http/sandbox.controller';
 
 /** data/provider-products.json, whether running from src/ (tsx, jest) or dist/src/ (build). */
 export function catalogueFile(): string {
@@ -52,7 +53,7 @@ export function buildAdapters(config: AppConfig): AdapterMap {
 }
 
 @Module({
-  controllers: [WebsiteController, WebhooksController, AdminController],
+  controllers: [WebsiteController, WebhooksController, AdminController, SandboxController],
   providers: [
     { provide: APP_CONFIG, useFactory: () => loadConfig() },
     { provide: PrismaService, useFactory: () => new PrismaService() },

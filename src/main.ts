@@ -2,7 +2,11 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { existsSync } from 'node:fs';
 import { loadConfig } from './config';
+
+// Settings in .env apply to the server too (variables already set in the shell win).
+if (existsSync('.env')) process.loadEnvFile('.env');
 
 async function bootstrap() {
   // rawBody: Shopee and Lazada sign the exact bytes of their push bodies.
